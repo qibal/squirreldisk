@@ -1108,11 +1108,12 @@ pub fn os_open(path: &str, reveal: bool) {
     }
     #[cfg(windows)]
     {
+        let win_path = path.replace('/', "\\");
         cmd = std::process::Command::new("explorer");
         if reveal {
-            cmd.arg(format!("/select,{path}"));
+            cmd.arg("/select,").arg(&win_path);
         } else {
-            cmd.arg(path);
+            cmd.arg(&win_path);
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]

@@ -1266,15 +1266,36 @@ impl App {
                     x += 22.0;
                     let date = fmt_date(c.modified);
                     let dw = lp.layout_no_wrap(date.clone(), font(11.5), theme.text).size().x;
+                    let copy_local = matches!(d.places.get(c.place).and_then(|p| p.spec.as_ref()), Some(Spec::Local(_))) && !d.is_mock();
+                    let open_btn_w = if copy_local { 30.0 } else { 0.0 };
                     let shown = DupesUi::shown(c, &g.name);
-                    let path = truncate_middle(&lp, &shown, &font(12.5), rr.right() - 16.0 - dw - 20.0 - x);
-                    if resp.hovered() {
+                    let path = truncate_middle(&lp, &shown, &font(12.5), rr.right() - 16.0 - open_btn_w - dw - 20.0 - x);
+                    let mut open_clicked = false;
+                    let mut open_hovered = false;
+                    if copy_local {
+                        let open_r = Rect::from_center_size(Pos2::new(rr.right() - 18.0, rr.center().y), Vec2::splat(24.0));
+                        let tip = if cfg!(target_os = "macos") { tr("Reveal in Finder") } else { tr("Show in file manager") };
+                        let open_resp = ui.interact(open_r.intersect(list), id.with("open"), Sense::click()).on_hover_text(tip);
+                        let oh = ctx.animate_bool_with_time(id.with("oh"), open_resp.hovered(), 0.1);
+                        lp.rect_filled(open_r, cr(6.0), with_alpha(theme.accent, 0.14 + 0.24 * oh));
+                        widgets::draw_icon(&lp, Icon::Folder, Rect::from_center_size(open_r.center(), Vec2::splat(13.0)), lerp_color(theme.text_dim, theme.text, oh));
+                        if open_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            open_hovered = true;
+                        }
+                        if open_resp.clicked() {
+                            open_clicked = true;
+                        }
+                    }
+                    if resp.hovered() && !open_hovered {
                         resp.clone().on_hover_text(&c.path);
                     }
                     let tc = if c.marked { theme.text_dim } else { theme.text };
                     lp.text(Pos2::new(x, rr.center().y), Align2::LEFT_CENTER, path, font(12.5), tc);
-                    lp.text(Pos2::new(rr.right() - 14.0, rr.center().y), Align2::RIGHT_CENTER, date, font(11.5), theme.text_faint);
-                    if cb_resp.clicked() {
+                    lp.text(Pos2::new(rr.right() - 14.0 - open_btn_w, rr.center().y), Align2::RIGHT_CENTER, date, font(11.5), theme.text_faint);
+                    if open_clicked || (resp.double_clicked() && copy_local) {
+                        super::app::os_open(&c.path, true);
+                    } else if cb_resp.clicked() {
                         click = Some((*l, 1));
                     } else if resp.clicked() {
                         click = Some((*l, 0));
@@ -1790,9 +1811,11 @@ fn dupes_preview(ui: &mut Ui, panel: Rect, d: &mut DupesUi, theme: &Theme) {
         let label = if c.locked { tr("Library") } else if c.marked { tr("Remove") } else { tr("Keep") };
         let col = if c.locked { theme.text_dim } else if c.marked { theme.danger } else { theme.ok };
         let lw = p.layout_no_wrap(label.to_string(), bold(11.5), col).size().x;
+        let copy_local = is_local(d, c.place) && !d.is_mock();
+        let open_w = if copy_local { 28.0 } else { 0.0 };
         let left_x = inner.left() - 8.0;
         let tx = left_x + 46.0;
-        let room = inner.right() + 8.0 - 10.0 - (lw + 22.0) - 10.0 - tx;
+        let room = inner.right() + 8.0 - 10.0 - (lw + 22.0) - open_w - 10.0 - tx;
         let mut path_g = p.layout(c.path.clone(), font(11.5), theme.text_dim, room);
         if path_g.rows.len() > 3 {
             // very deep paths: keep the start and the end, on three lines at most
@@ -1828,6 +1851,23 @@ fn dupes_preview(ui: &mut Ui, panel: Rect, d: &mut DupesUi, theme: &Theme) {
         } else if pill_resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        let mut open_clicked = false;
+        let mut open_hovered = false;
+        if copy_local {
+            let open_r = Rect::from_min_size(Pos2::new(pill.left() - 6.0 - 22.0, rr.top() + 11.0), Vec2::splat(22.0));
+            let tip = if cfg!(target_os = "macos") { tr("Reveal in Finder") } else { tr("Show in file manager") };
+            let open_resp = ui.interact(open_r, id.with("open"), Sense::click()).on_hover_text(tip);
+            let oh = ui.ctx().animate_bool_with_time(id.with("oh"), open_resp.hovered(), 0.1);
+            p.rect_filled(open_r, cr(6.0), with_alpha(theme.accent, 0.14 + 0.24 * oh));
+            widgets::draw_icon(&p, Icon::Folder, Rect::from_center_size(open_r.center(), Vec2::splat(12.0)), lerp_color(theme.text_dim, theme.text, oh));
+            if open_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                open_hovered = true;
+            }
+            if open_resp.clicked() {
+                open_clicked = true;
+            }
+        }
         let pl = place.map(|p| p.label.clone()).unwrap_or_default();
         let note = if c.protected {
             tr("protected by a rule").to_string()
@@ -1839,14 +1879,16 @@ fn dupes_preview(ui: &mut Ui, panel: Rect, d: &mut DupesUi, theme: &Theme) {
         let head = format!("{pl}  ·  {note}");
         p.text(Pos2::new(tx, rr.top() + 14.0), Align2::LEFT_CENTER, widgets::truncate(&p, &head, &bold(12.0), room), bold(12.0), theme.text);
         p.galley(Pos2::new(tx, rr.top() + 26.0), path_g, theme.text_dim);
-        if pill_resp.clicked() {
+        if open_clicked {
+            super::app::os_open(&c.path, true);
+        } else if pill_resp.clicked() {
             toggle = Some(k);
-        } else if resp.double_clicked() && is_local(d, c.place) && !d.is_mock() {
+        } else if resp.double_clicked() && copy_local {
             super::app::os_open(&c.path, true);
         } else if resp.clicked() {
             pick = Some(k);
         }
-        if resp.hovered() && !pill_resp.hovered() {
+        if resp.hovered() && !pill_resp.hovered() && !open_hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         y += row_h;
