@@ -5,6 +5,7 @@
 //! project files for the demo and screenshots.
 
 pub mod engine;
+pub mod export;
 pub mod hash;
 pub mod remove;
 pub mod walk;

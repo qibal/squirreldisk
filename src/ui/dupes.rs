@@ -8,7 +8,7 @@ use super::widgets::{self, bold, cr, display, font, BtnStyle, Icon};
 use crate::dupes::engine::{Finder, FoundGroup, Options, Spec, Status};
 #[cfg(test)]
 use crate::dupes::engine::FoundFile;
-use crate::dupes::{apply_rules, mock, remove, ymd, Copy, Group, Media, Meta, Place, PlaceKind, Prefer, Rule, Scan};
+use crate::dupes::{apply_rules, export, mock, remove, ymd, Copy, Group, Media, Meta, Place, PlaceKind, Prefer, Rule, Scan};
 use crate::i18n::{tr, trf};
 use crate::sound::Sfx;
 use crate::tree::{fmt_count, fmt_count_compact, fmt_size};
@@ -1347,6 +1347,39 @@ impl App {
         let trash = Rect::from_min_size(Pos2::new(r.right() - 14.0 - 206.0, r.center().y - 17.0), Vec2::new(206.0, 34.0));
         let clear = Rect::from_min_size(Pos2::new(trash.left() - 10.0 - 84.0, trash.top()), Vec2::new(84.0, 34.0));
         let auto = Rect::from_min_size(Pos2::new(clear.left() - 8.0 - 136.0, trash.top()), Vec2::new(136.0, 34.0));
+        let export_btn = Rect::from_min_size(Pos2::new(auto.left() - 8.0 - 128.0, trash.top()), Vec2::new(128.0, 34.0));
+        if r.width() > 780.0 && !d.groups.is_empty() {
+            if widgets::button(ui, export_btn, Id::new("dupes-export-csv"), tr("Export CSV"), Some(Icon::Download), BtnStyle::Ghost, &theme)
+                .on_hover_text(tr("Export duplicate list & folder summary to CSV"))
+                .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Export duplicates to CSV")
+                    .add_filter("CSV", &["csv"])
+                    .set_file_name("squirreldisk-duplicates.csv")
+                    .save_file()
+                {
+                    match export::export_csv(&path, &d.groups, &d.places) {
+                        Ok(s) => {
+                            let msg = format!(
+                                "Exported {} groups ({} rows, {} folders) → {} + {}",
+                                fmt_count(s.groups as u64),
+                                fmt_count(s.rows as u64),
+                                fmt_count(s.folders as u64),
+                                s.detail_path.file_name().and_then(|n| n.to_str()).unwrap_or("CSV"),
+                                s.folder_path.file_name().and_then(|n| n.to_str()).unwrap_or("summary CSV"),
+                            );
+                            self.toasts.push(msg, theme.accent);
+                            self.sfx(Sfx::Blip);
+                        }
+                        Err(e) => {
+                            self.toasts.push(format!("CSV export failed: {e}"), theme.danger);
+                            self.sfx(Sfx::BlipDown);
+                        }
+                    }
+                }
+            }
+        }
         if r.width() > 620.0 {
             if widgets::button(ui, auto, Id::new("dupes-auto"), tr("Auto-select"), Some(Icon::Bolt), BtnStyle::Ghost, &theme).clicked() {
                 for g in d.groups.iter_mut() {
