@@ -326,6 +326,21 @@ impl Entry {
     fn local(&self) -> bool {
         !self.cloud
     }
+    /// Stable cache identity for local files: `(dev, ino)` on Unix, or
+    /// `(0, xxh3_64(normalized_path))` on Windows where `ino == 0`.
+    fn cache_id(&self) -> Option<(u64, u64)> {
+        if !self.local() {
+            return None;
+        }
+        if self.ino != 0 {
+            Some((self.dev, self.ino))
+        } else if cfg!(windows) {
+            let key = path_key(&self.path, true);
+            Some((0, xxhash_rust::xxh3::xxh3_64(key.as_bytes()).max(1)))
+        } else {
+            None
+        }
+    }
 }
 
 struct State {
@@ -431,8 +446,8 @@ fn coordinate(inner: Arc<Inner>, specs: Vec<Spec>, opts: Options) {
                     e.pending &= !bit(kind);
                     match result {
                         Ok(h) => {
-                            if e.local() && e.ino != 0 {
-                                st.cache.put(e.dev, e.ino, e.size, e.mtime, kind, &h);
+                            if let Some((dev, id)) = e.cache_id() {
+                                st.cache.put(dev, id, e.size, e.mtime, kind, &h);
                             }
                             e.hashes[slot(kind)] = Some(h);
                         }
@@ -480,9 +495,7 @@ fn coordinate(inner: Arc<Inner>, specs: Vec<Spec>, opts: Options) {
     for e in &st.execs {
         e.queue.close();
     }
-    if !inner.cancel.load(Ordering::Relaxed) {
-        st.cache.save();
-    }
+    st.cache.save();
     inner.walking.store(false, Ordering::Relaxed);
     *inner.finished.lock().unwrap() = Some(inner.started.elapsed());
     inner.done.store(true, Ordering::Relaxed);
@@ -572,8 +585,8 @@ impl State {
         if e.has(kind) || e.pending & bit(kind) != 0 || e.failed & bit(kind) != 0 {
             return;
         }
-        if e.local() && e.ino != 0 {
-            if let Some(h) = self.cache.get(e.dev, e.ino, e.size, e.mtime, kind) {
+        if let Some((dev, id)) = e.cache_id() {
+            if let Some(h) = self.cache.get(dev, id, e.size, e.mtime, kind) {
                 // read in `schedule` before it compares quick fingerprints
                 e.hashes[slot(kind)] = Some(h);
                 return;
